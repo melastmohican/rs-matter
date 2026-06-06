@@ -997,17 +997,44 @@ impl Networks for SharedNetworksInstance<'_> {
     }
 }
 
-/// The system implementation of a handler for the Network Commissioning Matter cluster.
-#[derive(Clone)]
-pub struct NetCommHandler<T> {
-    dataver: Dataver,
-    net_ctl: T,
+pub trait NetType {
+    const NET_TYPE: NetworkType;
 }
 
-impl<T> NetCommHandler<T> {
+#[derive(Debug, Copy, Clone, Eq, PartialEq, Hash)]
+pub struct EthernetType;
+impl NetType for EthernetType {
+    const NET_TYPE: NetworkType = NetworkType::Ethernet;
+}
+
+#[derive(Debug, Copy, Clone, Eq, PartialEq, Hash)]
+pub struct WifiType;
+impl NetType for WifiType {
+    const NET_TYPE: NetworkType = NetworkType::Wifi;
+}
+
+#[derive(Debug, Copy, Clone, Eq, PartialEq, Hash)]
+pub struct ThreadType;
+impl NetType for ThreadType {
+    const NET_TYPE: NetworkType = NetworkType::Thread;
+}
+
+/// The system implementation of a handler for the Network Commissioning Matter cluster.
+#[derive(Clone)]
+pub struct NetCommHandler<T, N = EthernetType> {
+    dataver: Dataver,
+    net_ctl: T,
+    _phantom: core::marker::PhantomData<N>,
+}
+
+impl<T, N> NetCommHandler<T, N> {
     /// Create a new instance of `NetCommHandler` with the given `Dataver` and `NetCtl`.
     pub const fn new(dataver: Dataver, net_ctl: T) -> Self {
-        Self { dataver, net_ctl }
+        Self {
+            dataver,
+            net_ctl,
+            _phantom: core::marker::PhantomData,
+        }
     }
 
     /// Adapt the handler instance to the generic `rs-matter` `AsyncHandler` trait
@@ -1016,11 +1043,12 @@ impl<T> NetCommHandler<T> {
     }
 }
 
-impl<T> ClusterAsyncHandler for NetCommHandler<T>
+impl<T, N> ClusterAsyncHandler for NetCommHandler<T, N>
 where
     T: NetCtl + NetCtlStatus,
+    N: NetType,
 {
-    const CLUSTER: Cluster<'static> = NetworkType::Ethernet.cluster(); // TODO
+    const CLUSTER: Cluster<'static> = N::NET_TYPE.cluster();
 
     fn dataver(&self) -> u32 {
         self.dataver.get()
@@ -1534,7 +1562,7 @@ where
     }
 }
 
-impl<T> Debug for NetCommHandler<T> {
+impl<T, N> Debug for NetCommHandler<T, N> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("NetCommHandler")
             .field("dataver", &self.dataver.get())
@@ -1543,7 +1571,7 @@ impl<T> Debug for NetCommHandler<T> {
 }
 
 #[cfg(feature = "defmt")]
-impl<T> defmt::Format for NetCommHandler<T> {
+impl<T, N> defmt::Format for NetCommHandler<T, N> {
     fn format(&self, f: defmt::Formatter) {
         defmt::write!(f, "NetCommHandler {{ dataver: {} }}", self.dataver.get());
     }

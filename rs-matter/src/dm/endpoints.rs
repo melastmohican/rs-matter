@@ -30,6 +30,7 @@ use super::clusters::gen_diag::{self, ClusterHandler as _, GenDiag, GenDiagHandl
 use super::clusters::grp_key_mgmt::{self, ClusterHandler as _, GrpKeyMgmtHandler};
 use super::clusters::net_comm::{
     self, ClusterAsyncHandler as _, NetCommHandler, NetCtl, NetCtlStatus,
+    EthernetType, WifiType, ThreadType, NetType,
 };
 use super::clusters::noc::{self, ClusterHandler as _, NocHandler};
 use super::clusters::sw_diag::{self, ClusterHandler as _, SwDiag, SwDiagHandler};
@@ -78,18 +79,18 @@ macro_rules! root_endpoint {
 }
 
 /// A type alias for the handler chain returned by `eth_sys_handler()`.
-pub type EthSysHandler<'a> = SysHandler<'a, EthNetCtl, eth_diag::HandlerAdaptor<EthDiagHandler>>;
+pub type EthSysHandler<'a> = SysHandler<'a, EthNetCtl, eth_diag::HandlerAdaptor<EthDiagHandler>, EthernetType>;
 
 /// A type alias for the handler chain returned by `wifi_sys_handler()`.
-pub type WifiSysHandler<'a, T> = SysHandler<'a, T, wifi_diag::HandlerAdaptor<WifiDiagHandler<'a>>>;
+pub type WifiSysHandler<'a, T> = SysHandler<'a, T, wifi_diag::HandlerAdaptor<WifiDiagHandler<'a>>, WifiType>;
 
 /// A type alias for the handler chain returned by `thread_sys_handler()`.
 pub type ThreadSysHandler<'a, T> =
-    SysHandler<'a, T, thread_diag::HandlerAdaptor<ThreadDiagHandler<'a>>>;
+    SysHandler<'a, T, thread_diag::HandlerAdaptor<ThreadDiagHandler<'a>>, ThreadType>;
 
 /// A type alias for the handler chain returned by `sys_handler()`.
-pub type SysHandler<'a, T, N> = handler_chain_type!(
-    EpClMatcher => net_comm::HandlerAsyncAdaptor<NetCommHandler<T>>
+pub type SysHandler<'a, T, N, NT = EthernetType> = handler_chain_type!(
+    EpClMatcher => net_comm::HandlerAsyncAdaptor<NetCommHandler<T, NT>>
     | Async<handler_chain_type!(
         EpClMatcher => desc::HandlerAdaptor<DescHandler<'a>>,
         EpClMatcher => basic_info::HandlerAdaptor<BasicInfoHandler>,
@@ -130,7 +131,7 @@ pub fn eth_sys_handler<'a, R: RngCore>(
     sw_diag: &'a dyn SwDiag,
     mut rand: R,
 ) -> EthSysHandler<'a> {
-    sys_handler(
+    sys_handler::<_, _, _, EthernetType>(
         comm_policy,
         gen_diag,
         netif_diag,
@@ -169,7 +170,7 @@ pub fn wifi_sys_handler<'a, R: RngCore, T>(
 where
     T: NetCtl + NetCtlStatus,
 {
-    sys_handler(
+    sys_handler::<_, T, _, WifiType>(
         comm_policy,
         gen_diag,
         netif_diag,
@@ -208,7 +209,7 @@ pub fn thread_sys_handler<'a, R: RngCore, T>(
 where
     T: NetCtl + NetCtlStatus,
 {
-    sys_handler(
+    sys_handler::<_, T, _, ThreadType>(
         comm_policy,
         gen_diag,
         netif_diag,
@@ -236,7 +237,7 @@ where
 /// - `net_ctl`: The `NetCtl` implementation.
 /// - `rand`: A random number generator.
 #[allow(clippy::too_many_arguments)]
-fn sys_handler<'a, R: RngCore, T, N>(
+fn sys_handler<'a, R: RngCore, T, N, NT>(
     comm_policy: &'a dyn CommPolicy,
     gen_diag: &'a dyn GenDiag,
     netif_diag: &'a dyn NetifDiag,
@@ -246,16 +247,17 @@ fn sys_handler<'a, R: RngCore, T, N>(
     netw_diag_cluster_id: ClusterId,
     netw_diag: N,
     mut rand: R,
-) -> SysHandler<'a, T, N>
+) -> SysHandler<'a, T, N, NT>
 where
     T: NetCtl + NetCtlStatus,
+    NT: NetType,
 {
     ChainedHandler::new(
         EpClMatcher::new(
             Some(ROOT_ENDPOINT_ID),
-            Some(NetCommHandler::<T>::CLUSTER.id),
+            Some(NetCommHandler::<T, NT>::CLUSTER.id),
         ),
-        NetCommHandler::new(Dataver::new_rand(&mut rand), net_ctl).adapt(),
+        NetCommHandler::<T, NT>::new(Dataver::new_rand(&mut rand), net_ctl).adapt(),
         Async(
             ChainedHandler::new(
                 EpClMatcher::new(Some(ROOT_ENDPOINT_ID), Some(netw_diag_cluster_id)),

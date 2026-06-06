@@ -126,7 +126,7 @@ where
                 }
             }
             Err(status) => {
-                error!("Error processing attribute read: {:?}", status);
+                debug!("Error processing attribute read: {:?}", status);
                 Ok(Some(status.clone()))
             }
         };
@@ -262,7 +262,7 @@ where
                         }
                     }
                     Err(err) if err.code() != ErrorCode::NoSpace => {
-                        error!("Error invoking command: {}", err);
+                        error!("Error invoking command: {} cmd: {:?}", err, cmd);
 
                         tw.rewind_to(pos);
 
